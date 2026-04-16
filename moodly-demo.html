@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Moodly — Cognitive Drift Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #080C14;
+    --surface: rgba(255,255,255,0.03);
+    --border: rgba(255,255,255,0.07);
+    --stable: #00F5A0;
+    --drifting: #FFB800;
+    --critical: #FF3D5A;
+    --text: rgba(255,255,255,0.85);
+    --muted: rgba(255,255,255,0.35);
+    --dim: rgba(255,255,255,0.15);
+    --mono: 'Space Mono', monospace;
+    --sans: 'DM Sans', sans-serif;
+  }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100vh; overflow-x: hidden; }
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes critGlow { 0%,100% { box-shadow: 0 0 0 0 rgba(255,61,90,0); } 50% { box-shadow: 0 0 32px 6px rgba(255,61,90,0.18); } }
+  @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+  .fade-in { animation: fadeIn 0.35s ease both; }
+  .crit-glow { animation: critGlow 2.2s ease infinite; }
+  .pulse { animation: pulse 1.4s ease infinite; }
+
+  /* Layout */
+  .app { display: flex; flex-direction: column; min-height: 100vh; }
+  header {
+    padding: 14px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(8,12,20,0.97); backdrop-filter: blur(16px);
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo-mark {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: rgba(0,245,160,0.12); border: 1px solid rgba(0,245,160,0.28);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 15px; color: var(--stable);
+  }
+  .logo-text { margin-left: 10px; }
+  .logo-text h1 { font-family: var(--mono); font-size: 13px; font-weight: 700; color: #fff; line-height: 1; }
+  .logo-text p { font-family: var(--sans); font-size: 9px; color: var(--dim); letter-spacing: 0.12em; margin-top: 2px; }
+  .header-right { display: flex; align-items: center; gap: 10px; }
+
+  nav {
+    display: flex; border-bottom: 1px solid var(--border);
+    padding: 0 12px; overflow-x: auto; gap: 0;
+    scrollbar-width: none;
+  }
+  nav::-webkit-scrollbar { display: none; }
+  .nav-btn {
+    padding: 12px 14px; background: none; border: none;
+    border-bottom: 2px solid transparent; color: var(--muted);
+    font-family: var(--mono); font-size: 10px; cursor: pointer;
+    white-space: nowrap; transition: all 0.2s; letter-spacing: 0.05em;
+  }
+  .nav-btn.active { color: var(--stable); border-bottom-color: var(--stable); }
+
+  main { flex: 1; padding: 18px 14px; max-width: 600px; margin: 0 auto; width: 100%; }
+  .section { display: none; }
+  .section.active { display: flex; flex-direction: column; gap: 14px; animation: fadeIn 0.3s ease; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 18px; padding: 20px;
+  }
+  .card-title {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.15em;
+    color: var(--dim); text-transform: uppercase; margin-bottom: 14px;
+  }
+
+  /* Gauge */
+  #gauge-wrap { text-align: center; }
+  canvas#gauge { max-width: 300px; width: 100%; }
+  .gauge-state { text-align: center; margin-top: 6px; font-family: var(--sans); font-size: 13px; color: var(--muted); }
+
+  /* Signals */
+  .signal-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .signal-label { font-family: var(--sans); font-size: 12px; color: var(--muted); width: 148px; flex-shrink: 0; }
+  .signal-track { flex: 1; height: 5px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden; }
+  .signal-fill { height: 100%; border-radius: 3px; transition: width 0.7s ease; }
+  .signal-val { font-family: var(--mono); font-size: 10px; color: var(--dim); width: 28px; text-align: right; }
+
+  /* Interventions */
+  .intervention {
+    border-radius: 13px; padding: 15px; margin-bottom: 9px;
+    transition: all 0.3s;
+  }
+  .int-header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .int-icon {
+    width: 34px; height: 34px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 15px; flex-shrink: 0;
+  }
+  .int-title { font-family: var(--mono); font-size: 11px; font-weight: 700; }
+  .int-badge { font-family: var(--mono); font-size: 9px; padding: 2px 6px; border-radius: 4px; margin-left: 6px; opacity: 0.65; }
+  .int-desc { font-family: var(--sans); font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .int-actions { display: flex; gap: 7px; margin-top: 11px; }
+  .btn-primary {
+    flex: 1; padding: 8px; border-radius: 7px;
+    font-family: var(--mono); font-size: 10px; cursor: pointer;
+    transition: all 0.2s;
+  }
+  .btn-skip {
+    padding: 8px 12px; background: transparent;
+    border: 1px solid rgba(255,255,255,0.1); border-radius: 7px;
+    color: var(--dim); font-family: var(--mono); font-size: 10px; cursor: pointer;
+  }
+
+  /* Simulation */
+  .sim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .sim-btn {
+    padding: 12px; border-radius: 10px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface);
+    text-align: left; transition: all 0.25s;
+  }
+  .sim-btn.active { border-color: currentColor; }
+  .sim-btn-label { font-family: var(--mono); font-size: 12px; margin-bottom: 3px; }
+  .sim-btn-desc { font-family: var(--sans); font-size: 11px; color: var(--muted); }
+
+  /* Timeline events */
+  .event-row { display: flex; gap: 12px; margin-bottom: 13px; align-items: flex-start; }
+  .event-time { font-family: var(--mono); font-size: 9px; color: var(--dim); width: 55px; flex-shrink: 0; padding-top: 2px; }
+  .event-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; }
+  .event-text { font-family: var(--sans); font-size: 12px; color: var(--muted); flex: 1; }
+  .event-score { font-family: var(--mono); font-size: 12px; flex-shrink: 0; }
+
+  /* Cohort */
+  .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-bottom: 18px; }
+  .stat-card { border-radius: 11px; padding: 14px; }
+  .stat-val { font-family: var(--mono); font-size: 24px; font-weight: 700; }
+  .stat-lbl { font-family: var(--sans); font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .stat-sub { font-family: var(--sans); font-size: 10px; margin-top: 5px; opacity: 0.7; }
+
+  /* Alert */
+  .alert {
+    border-radius: 11px; padding: 14px 16px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .alert-icon { font-family: var(--mono); font-size: 18px; flex-shrink: 0; }
+  .alert-title { font-family: var(--mono); font-size: 10px; margin-bottom: 3px; }
+  .alert-text { font-family: var(--sans); font-size: 12px; color: var(--muted); }
+
+  /* Pill badge */
+  .pill {
+    padding: 4px 10px; border-radius: 5px;
+    font-family: var(--mono); font-size: 10px;
+    border: 1px solid; display: inline-flex; align-items: center; gap: 5px;
+  }
+
+  /* Ticker */
+  .ticker { overflow: hidden; border-top: 1px solid var(--border); padding: 7px 0; background: rgba(0,0,0,0.2); }
+  .ticker-inner { display: flex; white-space: nowrap; animation: ticker 30s linear infinite; }
+  .ticker-item { font-family: var(--mono); font-size: 9px; color: var(--dim); letter-spacing: 0.1em; padding: 0 24px; }
+
+  footer { padding: 10px 20px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; }
+  .footer-text { font-family: var(--mono); font-size: 8px; color: var(--dim); letter-spacing: 0.08em; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <header>
+    <div style="display:flex;align-items:center;">
+      <div class="logo-mark">M</div>
+      <div class="logo-text">
+        <h1>MOODLY</h1>
+        <p>COGNITIVE DRIFT ENGINE</p>
+      </div>
+    </div>
+    <div class="header-right">
+      <div id="critical-badge" class="pill pulse" style="color:#FF3D5A;border-color:rgba(255,61,90,0.4);background:rgba(255,61,90,0.12);display:none;">
+        ◉ CRITICAL
+      </div>
+      <button id="live-btn" class="pill" onclick="toggleLive()" style="color:#00F5A0;border-color:rgba(0,245,160,0.3);background:rgba(0,245,160,0.08);cursor:pointer;">
+        ● LIVE
+      </button>
+    </div>
+  </header>
+
+  <!-- Nav -->
+  <nav>
+    <button class="nav-btn active" onclick="showSection('monitor',this)">◈ Monitor</button>
+    <button class="nav-btn" onclick="showSection('signals',this)">◫ Signals</button>
+    <button class="nav-btn" onclick="showSection('timeline',this)">◐ Timeline</button>
+    <button class="nav-btn" onclick="showSection('cohort',this)">◉ Cohort</button>
+  </nav>
+
+  <main>
+
+    <!-- MONITOR -->
+    <div id="sec-monitor" class="section active">
+
+      <div class="card" id="gauge-card">
+        <div id="gauge-wrap">
+          <canvas id="gauge" width="300" height="190"></canvas>
+        </div>
+        <div class="gauge-state" id="gauge-state">Performing optimally</div>
+      </div>
+
+      <div id="interventions-wrap"></div>
+
+      <!-- Simulation -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <div class="card-title" style="margin-bottom:0;">Simulation Mode</div>
+          <button id="auto-btn" onclick="toggleAuto()" class="pill" style="color:var(--muted);border-color:var(--border);background:transparent;cursor:pointer;">▶ AUTO</button>
+        </div>
+        <div class="sim-grid" id="sim-grid"></div>
+      </div>
+    </div>
+
+    <!-- SIGNALS -->
+    <div id="sec-signals" class="section">
+      <div class="card">
+        <div class="card-title">Behavioral Signals</div>
+        <div id="signals-list"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Score Breakdown</div>
+        <div id="score-breakdown"></div>
+      </div>
+    </div>
+
+    <!-- TIMELINE -->
+    <div id="sec-timeline" class="section">
+      <div class="card">
+        <div class="card-title">Drift Timeline — 24h</div>
+        <div style="position:relative;width:100%;height:170px;">
+          <canvas id="timeline-chart" role="img" aria-label="Drift score over 24 hours">24-hour drift score history.</canvas>
+        </div>
+        <div style="display:flex;gap:14px;margin-top:10px;">
+          <div style="display:flex;align-items:center;gap:5px;"><div style="width:7px;height:7px;border-radius:50%;background:#00F5A0;"></div><span style="font-family:var(--sans);font-size:11px;color:var(--dim);">Stable 0–30</span></div>
+          <div style="display:flex;align-items:center;gap:5px;"><div style="width:7px;height:7px;border-radius:50%;background:#FFB800;"></div><span style="font-family:var(--sans);font-size:11px;color:var(--dim);">Drifting 30–70</span></div>
+          <div style="display:flex;align-items:center;gap:5px;"><div style="width:7px;height:7px;border-radius:50%;background:#FF3D5A;"></div><span style="font-family:var(--sans);font-size:11px;color:var(--dim);">Critical 70+</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Recent Events</div>
+        <div class="event-row"><div class="event-time">01:32 AM</div><div class="event-dot" style="background:#FF3D5A;"></div><div class="event-text">Late-night spike detected</div><div class="event-score" style="color:#FF3D5A;">74</div></div>
+        <div class="event-row"><div class="event-time">01:34 AM</div><div class="event-dot" style="background:#FFB800;"></div><div class="event-text">Sleep Gate intervention triggered</div><div class="event-score" style="color:var(--dim);">—</div></div>
+        <div class="event-row"><div class="event-time">08:15 AM</div><div class="event-dot" style="background:#00F5A0;"></div><div class="event-text">Baseline restored after sleep</div><div class="event-score" style="color:#00F5A0;">28</div></div>
+        <div class="event-row"><div class="event-time">02:10 PM</div><div class="event-dot" style="background:#00F5A0;"></div><div class="event-text">Focus session: 42 min deep work</div><div class="event-score" style="color:#00F5A0;">18</div></div>
+        <div class="event-row"><div class="event-time">06:45 PM</div><div class="event-dot" style="background:#FFB800;"></div><div class="event-text">App switching spike detected</div><div class="event-score" style="color:#FFB800;">52</div></div>
+      </div>
+    </div>
+
+    <!-- COHORT -->
+    <div id="sec-cohort" class="section">
+      <div class="card">
+        <div class="card-title">Cohort Risk Overview — Anonymous</div>
+        <div class="stat-grid">
+          <div class="stat-card" style="background:rgba(0,245,160,0.08);border:1px solid rgba(0,245,160,0.18);">
+            <div class="stat-val" style="color:#00F5A0;">174</div>
+            <div class="stat-lbl">Stable</div>
+            <div class="stat-sub" style="color:#00F5A0;">52% of cohort</div>
+          </div>
+          <div class="stat-card" style="background:rgba(255,184,0,0.08);border:1px solid rgba(255,184,0,0.18);">
+            <div class="stat-val" style="color:#FFB800;">154</div>
+            <div class="stat-lbl">Drifting</div>
+            <div class="stat-sub" style="color:#FFB800;">46% of cohort</div>
+          </div>
+          <div class="stat-card" style="background:rgba(255,61,90,0.08);border:1px solid rgba(255,61,90,0.18);">
+            <div class="stat-val" style="color:#FF3D5A;">65</div>
+            <div class="stat-lbl">Critical</div>
+            <div class="stat-sub" style="color:#FF3D5A;">Need attention</div>
+          </div>
+        </div>
+        <div class="card-title" style="margin-bottom:8px;">Risk by Department</div>
+        <div style="position:relative;width:100%;height:130px;">
+          <canvas id="cohort-chart" role="img" aria-label="Risk distribution by department">Cohort risk bar chart by department.</canvas>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Average Drift This Week</div>
+        <div style="position:relative;width:100%;height:110px;">
+          <canvas id="week-chart" role="img" aria-label="Average drift score by day of week">Weekly average drift scores.</canvas>
+        </div>
+      </div>
+      <div class="alert" style="background:rgba(255,61,90,0.07);border:1px solid rgba(255,61,90,0.2);">
+        <div class="alert-icon" style="color:#FF3D5A;">◉</div>
+        <div>
+          <div class="alert-title" style="color:#FF3D5A;">HIGH RISK ALERT</div>
+          <div class="alert-text">MBA dept avg drift rose 34% this week. Consider proactive outreach.</div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Ticker -->
+  <div class="ticker">
+    <div class="ticker-inner" id="ticker">
+      <span class="ticker-item">ALL DATA PROCESSED ON-DEVICE</span>
+      <span class="ticker-item">·</span>
+      <span class="ticker-item">NO RAW BEHAVIORAL DATA TRANSMITTED</span>
+      <span class="ticker-item">·</span>
+      <span class="ticker-item">DRIFT SCORE ONLY — PRIVACY FIRST</span>
+      <span class="ticker-item">·</span>
+      <span class="ticker-item">COGNITIVE MONITORING ENGINE v0.1</span>
+      <span class="ticker-item">·</span>
+      <span class="ticker-item">ALL DATA PROCESSED ON-DEVICE</span>
+      <span class="ticker-item">·</span>
+      <span class="ticker-item">NO RAW BEHAVIORAL DATA TRANSMITTED</span>
+      <span class="ticker-item">·</span>
+      <span class="ticker-item">DRIFT SCORE ONLY — PRIVACY FIRST</span>
+      <span class="ticker-item">·</span>
+      <span class="ticker-item">COGNITIVE MONITORING ENGINE v0.1</span>
+      <span class="ticker-item">·</span>
+    </div>
+  </div>
+
+  <footer>
+    <div class="footer-text">MOODLY — COGNITIVE DRIFT ENGINE</div>
+    <div class="footer-text">HACKATHON DEMO BUILD</div>
+  </footer>
+</div>
+
+<script>
+// ─── Engine ────────────────────────────────────────────────────────────────
+const SCENARIOS = [
+  {
+    id:'normal', label:'Normal', icon:'◆', color:'#00F5A0', desc:'Baseline cognitive state',
+    signals:{ typingSpeedVariance:0.15, errorRate:0.12, appSwitchFreq:0.20, sessionFragmentation:0.18, lateNightActivity:0.05, focusSessionLength:0.85 }
+  },
+  {
+    id:'drifting', label:'Drifting', icon:'◈', color:'#FFB800', desc:'Cognitive load rising',
+    signals:{ typingSpeedVariance:0.52, errorRate:0.55, appSwitchFreq:0.60, sessionFragmentation:0.58, lateNightActivity:0.45, focusSessionLength:0.42 }
+  },
+  {
+    id:'critical', label:'Critical', icon:'◉', color:'#FF3D5A', desc:'Intervention required',
+    signals:{ typingSpeedVariance:0.85, errorRate:0.82, appSwitchFreq:0.88, sessionFragmentation:0.80, lateNightActivity:0.90, focusSessionLength:0.15 }
+  },
+  {
+    id:'recovery', label:'Recovery', icon:'◌', color:'#00B4D8', desc:'Post-intervention recovery',
+    signals:{ typingSpeedVariance:0.28, errorRate:0.22, appSwitchFreq:0.30, sessionFragmentation:0.25, lateNightActivity:0.10, focusSessionLength:0.70 }
+  }
+];
+
+const SIGNAL_LABELS = {
+  typingSpeedVariance:'Typing variance',
+  errorRate:'Error rate',
+  appSwitchFreq:'App switching',
+  sessionFragmentation:'Session fragmentation',
+  lateNightActivity:'Late-night activity',
+  focusSessionLength:'Focus depth (inv.)'
+};
+
+const WEIGHTS = { typingSpeedVariance:0.20, errorRate:0.20, appSwitchFreq:0.18, sessionFragmentation:0.18, lateNightActivity:0.14, focusSessionLength:0.10 };
+
+function computeDrift(s) {
+  const raw = s.typingSpeedVariance*0.20 + s.errorRate*0.20 + s.appSwitchFreq*0.18 +
+              s.sessionFragmentation*0.18 + s.lateNightActivity*0.14 + (1-s.focusSessionLength)*0.10;
+  return Math.min(100, Math.max(0, Math.round(raw*100)));
+}
+
+function driftColor(score) {
+  if(score<30) return '#00F5A0';
+  if(score<70) return '#FFB800';
+  return '#FF3D5A';
+}
+
+function driftLabel(score) {
+  if(score<30) return 'STABLE';
+  if(score<70) return 'DRIFTING';
+  return 'CRITICAL';
+}
+
+function driftDesc(score) {
+  if(score<30) return 'Performing optimally';
+  if(score<70) return 'Cognitive load rising';
+  return 'Intervention recommended';
+}
+
+// ─── State ─────────────────────────────────────────────────────────────────
+let currentScenario = SCENARIOS[0];
+let signals = {...SCENARIOS[0].signals};
+let driftScore = 0;
+let liveActive = true;
+let liveInterval = null;
+let autoActive = false;
+let autoInterval = null;
+let autoStep = 0;
+let dismissedInterventions = new Set();
+let timelineChart = null;
+let cohortChart = null;
+let weekChart = null;
+
+// ─── Gauge ─────────────────────────────────────────────────────────────────
+function drawGauge(score) {
+  const canvas = document.getElementById('gauge');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W=canvas.width, H=canvas.height, cx=W/2, cy=H*0.62, r=Math.min(W,H)*0.37;
+  ctx.clearRect(0,0,W,H);
+  const sa=Math.PI*0.75, ea=Math.PI*2.25, arc=ea-sa;
+
+  ctx.beginPath(); ctx.arc(cx,cy,r,sa,ea);
+  ctx.strokeStyle='rgba(255,255,255,0.06)'; ctx.lineWidth=13; ctx.lineCap='round'; ctx.stroke();
+
+  const fa=sa+(arc*score/100);
+  const g=ctx.createLinearGradient(cx-r,cy,cx+r,cy);
+  g.addColorStop(0,'#00F5A0'); g.addColorStop(0.45,'#FFB800'); g.addColorStop(1,'#FF3D5A');
+  ctx.beginPath(); ctx.arc(cx,cy,r,sa,fa);
+  ctx.strokeStyle=g; ctx.lineWidth=13; ctx.lineCap='round'; ctx.stroke();
+
+  for(let i=0;i<=10;i++){
+    const a=sa+(arc*i/10);
+    ctx.beginPath();
+    ctx.moveTo(cx+Math.cos(a)*(r-19),cy+Math.sin(a)*(r-19));
+    ctx.lineTo(cx+Math.cos(a)*(r-10),cy+Math.sin(a)*(r-10));
+    ctx.strokeStyle='rgba(255,255,255,0.18)'; ctx.lineWidth=1.5; ctx.stroke();
+  }
+
+  const na=sa+(arc*score/100), col=driftColor(score);
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(na);
+  ctx.beginPath(); ctx.moveTo(-4,0); ctx.lineTo(r-21,0);
+  ctx.strokeStyle=col; ctx.lineWidth=3; ctx.lineCap='round'; ctx.stroke();
+  ctx.restore();
+
+  ctx.beginPath(); ctx.arc(cx,cy,7,0,Math.PI*2); ctx.fillStyle=col; ctx.fill();
+  ctx.beginPath(); ctx.arc(cx,cy,3,0,Math.PI*2); ctx.fillStyle='#080C14'; ctx.fill();
+
+  ctx.font=`700 ${Math.round(r*0.53)}px 'Space Mono',monospace`;
+  ctx.fillStyle=col; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(score,cx,cy-r*0.06);
+
+  ctx.font=`400 ${Math.round(r*0.135)}px 'DM Sans',sans-serif`;
+  ctx.fillStyle='rgba(255,255,255,0.3)';
+  ctx.fillText('DRIFT SCORE',cx,cy+r*0.18);
+
+  ctx.font=`700 ${Math.round(r*0.155)}px 'Space Mono',monospace`;
+  ctx.fillStyle=col;
+  ctx.fillText(driftLabel(score),cx,cy+r*0.38);
+}
+
+// ─── Interventions ─────────────────────────────────────────────────────────
+function getInterventions(score, s) {
+  const list = [];
+  if(score>=70) list.push({ id:'cognitive_reset', icon:'⬡', title:'Cognitive Reset', desc:'90-second guided breathing to restore baseline focus', duration:'90s', urgency:'high', color:'#FF3D5A' });
+  if(s.lateNightActivity>0.6) list.push({ id:'sleep_gate', icon:'◐', title:'Sleep Gate Active', desc:'Late-night usage detected. Screen dimming in 10 min.', duration:'10m', urgency:'medium', color:'#FFB800' });
+  if(s.errorRate>0.5) list.push({ id:'focus_mode', icon:'◈', title:'Focus Mode', desc:'High error rate detected. Switching to distraction-free layout.', duration:'30s', urgency:'medium', color:'#FFB800' });
+  if(s.appSwitchFreq>0.6) list.push({ id:'distraction_lock', icon:'◫', title:'Distraction Lock', desc:'Rapid context switching detected. Temporary focus lock.', duration:'60s', urgency:'low', color:'#00B4D8' });
+  if(s.typingSpeedVariance>0.5 && list.length===0) list.push({ id:'micro_break', icon:'◌', title:'Micro Break', desc:'Typing pattern irregular. A 30s stretch could help.', duration:'30s', urgency:'low', color:'#00F5A0' });
+  return list.filter(i=>!dismissedInterventions.has(i.id));
+}
+
+function renderInterventions(score) {
+  const wrap = document.getElementById('interventions-wrap');
+  const items = getInterventions(score, signals);
+  if(!items.length){ wrap.innerHTML=''; return; }
+
+  let html = `<div style="font-family:var(--mono);font-size:10px;letter-spacing:0.12em;color:var(--dim);margin-bottom:9px;text-transform:uppercase;">Recommended Interventions</div>`;
+  items.forEach(item => {
+    html += `
+    <div class="intervention" id="int-${item.id}" style="background:${item.color}0e;border:1px solid ${item.color}28;">
+      <div class="int-header">
+        <div class="int-icon" style="background:${item.color}1a;color:${item.color};">${item.icon}</div>
+        <div>
+          <span class="int-title" style="color:${item.color};">${item.title}</span>
+          <span class="int-badge" style="background:${item.color}18;color:${item.color};">${item.duration}</span>
+        </div>
+      </div>
+      <div class="int-desc">${item.desc}</div>
+      <div class="int-actions">
+        <button class="btn-primary" onclick="acceptIntervention('${item.id}')"
+          style="background:${item.color}18;border:1px solid ${item.color}45;color:${item.color};">
+          INITIATE
+        </button>
+        <button class="btn-skip" onclick="dismissIntervention('${item.id}')">SKIP</button>
+      </div>
+    </div>`;
+  });
+  wrap.innerHTML = html;
+}
+
+function dismissIntervention(id) {
+  dismissedInterventions.add(id);
+  const el = document.getElementById('int-'+id);
+  if(el){ el.style.opacity='0'; el.style.transform='translateX(20px)'; setTimeout(()=>el.remove(),300); }
+}
+
+function acceptIntervention(id) {
+  const el = document.getElementById('int-'+id);
+  if(!el) return;
+  const col = el.style.borderColor.replace('0.16','1');
+  el.querySelector('.int-actions').innerHTML = `<div style="text-align:center;font-family:var(--mono);font-size:11px;color:var(--stable);padding:6px;">◆ PROTOCOL INITIATED</div>`;
+  setTimeout(()=>dismissIntervention(id), 1600);
+}
+
+// ─── Signals Panel ─────────────────────────────────────────────────────────
+function renderSignals() {
+  const list = document.getElementById('signals-list');
+  if(!list) return;
+  let html = '';
+  Object.keys(SIGNAL_LABELS).forEach(k => {
+    const raw = k==='focusSessionLength' ? signals[k]??1 : signals[k]??0;
+    const v = k==='focusSessionLength' ? 1-raw : raw;
+    const pct = Math.round(v*100);
+    const col = v<0.35?'#00F5A0':v<0.65?'#FFB800':'#FF3D5A';
+    html += `<div class="signal-row">
+      <div class="signal-label">${SIGNAL_LABELS[k]}</div>
+      <div class="signal-track"><div class="signal-fill" id="sig-${k}" style="width:${pct}%;background:${col};"></div></div>
+      <div class="signal-val">${pct}</div>
+    </div>`;
+  });
+  list.innerHTML = html;
+}
+
+function updateSignals() {
+  Object.keys(SIGNAL_LABELS).forEach(k => {
+    const el = document.getElementById('sig-'+k);
+    if(!el) return;
+    const raw = k==='focusSessionLength' ? signals[k]??1 : signals[k]??0;
+    const v = k==='focusSessionLength' ? 1-raw : raw;
+    const pct = Math.round(v*100);
+    const col = v<0.35?'#00F5A0':v<0.65?'#FFB800':'#FF3D5A';
+    el.style.width=pct+'%'; el.style.background=col;
+    el.parentElement.nextElementSibling.textContent=pct;
+  });
+
+  // Score breakdown
+  const bd = document.getElementById('score-breakdown');
+  if(!bd) return;
+  const parts = [
+    { label:'Typing signals', weight:'40%', contrib: Math.round((signals.typingSpeedVariance+signals.errorRate)/2*40) },
+    { label:'App behavior', weight:'36%', contrib: Math.round((signals.appSwitchFreq+signals.sessionFragmentation)/2*36) },
+    { label:'Time patterns', weight:'14%', contrib: Math.round(signals.lateNightActivity*14) },
+    { label:'Focus depth', weight:'10%', contrib: Math.round((1-signals.focusSessionLength)*10) },
+  ];
+  let html = parts.map(p=>`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:13px;">
+      <div>
+        <div style="font-family:var(--sans);font-size:13px;color:var(--muted);">${p.label}</div>
+        <div style="font-family:var(--mono);font-size:9px;color:var(--dim);">weight ${p.weight}</div>
+      </div>
+      <div style="font-family:var(--mono);font-size:18px;font-weight:700;color:${p.contrib<14?'#00F5A0':p.contrib<25?'#FFB800':'#FF3D5A'};">+${p.contrib}</div>
+    </div>`).join('');
+  html += `<div style="border-top:1px solid var(--border);padding-top:12px;display:flex;justify-content:space-between;">
+    <div style="font-family:var(--mono);font-size:11px;color:var(--muted);">TOTAL DRIFT</div>
+    <div style="font-family:var(--mono);font-size:22px;font-weight:700;color:${driftColor(driftScore)};">${driftScore}</div>
+  </div>`;
+  bd.innerHTML = html;
+}
+
+// ─── Timeline Chart ─────────────────────────────────────────────────────────
+function buildTimeline(baseScore) {
+  const data=[]; let cur=baseScore;
+  const now=new Date();
+  for(let i=23;i>=0;i--){
+    const t=new Date(now-i*3600000), h=t.getHours();
+    let d=(Math.random()-0.48)*8;
+    if(h>=23||h<=4) d+=5; if(h>=13&&h<=16) d+=2; if(h>=9&&h<=11) d-=3;
+    cur=Math.min(98,Math.max(3,cur+d));
+    data.push({ x:h%3===0?t.toLocaleTimeString([],{hour:'2-digit'}):'', y:Math.round(cur) });
+  }
+  return data;
+}
+
+function initTimelineChart(score) {
+  const ctx=document.getElementById('timeline-chart'); if(!ctx) return;
+  if(timelineChart){ timelineChart.destroy(); }
+  const data=buildTimeline(score);
+  const colors=data.map(d=>d.y<30?'rgba(0,245,160,0.7)':d.y<70?'rgba(255,184,0,0.7)':'rgba(255,61,90,0.7)');
+  timelineChart=new Chart(ctx,{
+    type:'line',
+    data:{
+      labels:data.map(d=>d.x),
+      datasets:[{
+        data:data.map(d=>d.y),
+        borderColor:'#FFB800', borderWidth:2,
+        pointBackgroundColor:colors, pointRadius:4, pointHoverRadius:5,
+        fill:true,
+        backgroundColor:(ctx2)=>{
+          const g=ctx2.chart.ctx.createLinearGradient(0,0,0,ctx2.chart.height);
+          g.addColorStop(0,'rgba(255,184,0,0.25)'); g.addColorStop(1,'rgba(255,184,0,0)'); return g;
+        },
+        tension:0.4,
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{
+        backgroundColor:'#0F1520',borderColor:'rgba(255,255,255,0.1)',borderWidth:1,
+        titleFont:{family:'Space Mono',size:10},bodyFont:{family:'DM Sans',size:12},
+        callbacks:{label:ctx=>'Drift: '+ctx.raw}
+      }},
+      scales:{
+        x:{ticks:{color:'rgba(255,255,255,0.2)',font:{family:'Space Mono',size:9}},grid:{color:'rgba(255,255,255,0.04)'},border:{display:false}},
+        y:{min:0,max:100,ticks:{color:'rgba(255,255,255,0.2)',font:{family:'Space Mono',size:9},stepSize:25},grid:{color:'rgba(255,255,255,0.04)'},border:{display:false}}
+      }
+    }
+  });
+}
+
+// ─── Cohort Charts ───────────────────────────────────────────────────────────
+function initCohortCharts() {
+  const cctx=document.getElementById('cohort-chart');
+  const wctx=document.getElementById('week-chart');
+  if(!cctx||!wctx) return;
+
+  if(cohortChart) cohortChart.destroy();
+  cohortChart=new Chart(cctx,{
+    type:'bar',
+    data:{
+      labels:['CS-A','CS-B','ECE','MBA','MED'],
+      datasets:[
+        {label:'Stable',data:[42,35,51,28,18],backgroundColor:'rgba(0,245,160,0.25)',stack:'a'},
+        {label:'Drifting',data:[28,31,22,38,35],backgroundColor:'rgba(255,184,0,0.45)',stack:'a'},
+        {label:'Critical',data:[8,12,5,16,24],backgroundColor:'rgba(255,61,90,0.65)',stack:'a'},
+      ]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{backgroundColor:'#0F1520',borderWidth:1,borderColor:'rgba(255,255,255,0.1)',titleFont:{family:'Space Mono',size:9},bodyFont:{family:'DM Sans',size:11}}},
+      scales:{
+        x:{ticks:{color:'rgba(255,255,255,0.3)',font:{family:'Space Mono',size:9}},grid:{display:false},border:{display:false}},
+        y:{ticks:{color:'rgba(255,255,255,0.2)',font:{family:'Space Mono',size:9}},grid:{color:'rgba(255,255,255,0.04)'},border:{display:false}}
+      }
+    }
+  });
+
+  const weekData=[28,32,41,38,55,48,36];
+  if(weekChart) weekChart.destroy();
+  weekChart=new Chart(wctx,{
+    type:'bar',
+    data:{
+      labels:['MON','TUE','WED','THU','FRI','SAT','SUN'],
+      datasets:[{
+        data:weekData,
+        backgroundColor:weekData.map(v=>v<30?'rgba(0,245,160,0.5)':v<70?'rgba(255,184,0,0.6)':'rgba(255,61,90,0.7)'),
+        borderRadius:4,
+      }]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{
+        x:{ticks:{color:'rgba(255,255,255,0.25)',font:{family:'Space Mono',size:9}},grid:{display:false},border:{display:false}},
+        y:{display:false,max:80}
+      }
+    }
+  });
+}
+
+// ─── Sim Grid ───────────────────────────────────────────────────────────────
+function renderSimGrid() {
+  const grid=document.getElementById('sim-grid'); if(!grid) return;
+  grid.innerHTML=SCENARIOS.map(s=>`
+    <button class="sim-btn ${currentScenario.id===s.id?'active':''}" id="sim-${s.id}"
+      onclick="selectScenario('${s.id}')" style="${currentScenario.id===s.id?`background:${s.color}12;border-color:${s.color}45;`:''}">
+      <div class="sim-btn-label" style="color:${s.color};">${s.icon} ${s.label}</div>
+      <div class="sim-btn-desc">${s.desc}</div>
+    </button>`).join('');
+}
+
+function selectScenario(id) {
+  currentScenario=SCENARIOS.find(s=>s.id===id);
+  signals={...currentScenario.signals};
+  dismissedInterventions=new Set();
+  update();
+  renderSimGrid();
+}
+
+// ─── Main Update ────────────────────────────────────────────────────────────
+function update() {
+  driftScore=computeDrift(signals);
+  const col=driftColor(driftScore);
+  const isCrit=driftScore>=70;
+
+  drawGauge(driftScore);
+  document.getElementById('gauge-state').textContent=driftDesc(driftScore);
+  document.getElementById('gauge-card').style.borderColor=isCrit?'rgba(255,61,90,0.28)':'var(--border)';
+  document.getElementById('gauge-card').className=isCrit?'card crit-glow':'card';
+
+  const badge=document.getElementById('critical-badge');
+  badge.style.display=isCrit?'inline-flex':'none';
+
+  renderInterventions(driftScore);
+  updateSignals();
+  initTimelineChart(driftScore);
+}
+
+// ─── Live jitter ───────────────────────────────────────────────────────────
+function startLive() {
+  liveInterval=setInterval(()=>{
+    Object.keys(signals).forEach(k=>{
+      signals[k]=Math.min(1,Math.max(0,signals[k]+(Math.random()-0.5)*0.04));
+    });
+    driftScore=computeDrift(signals);
+    drawGauge(driftScore);
+    const isCrit=driftScore>=70;
+    document.getElementById('gauge-card').className=isCrit?'card crit-glow':'card';
+    document.getElementById('critical-badge').style.display=isCrit?'inline-flex':'none';
+    document.getElementById('gauge-state').textContent=driftDesc(driftScore);
+  },2500);
+}
+
+function toggleLive() {
+  liveActive=!liveActive;
+  const btn=document.getElementById('live-btn');
+  if(liveActive){
+    startLive();
+    btn.innerHTML='● LIVE';
+    btn.style.color='#00F5A0';
+  } else {
+    clearInterval(liveInterval);
+    btn.innerHTML='○ PAUSED';
+    btn.style.color='rgba(255,255,255,0.3)';
+  }
+}
+
+function toggleAuto() {
+  autoActive=!autoActive;
+  const btn=document.getElementById('auto-btn');
+  if(autoActive){
+    btn.innerHTML='◼ STOP'; btn.style.color='#00F5A0';
+    autoInterval=setInterval(()=>{
+      selectScenario(SCENARIOS[autoStep%SCENARIOS.length].id);
+      autoStep++;
+    },3000);
+  } else {
+    clearInterval(autoInterval);
+    btn.innerHTML='▶ AUTO'; btn.style.color='var(--muted)';
+  }
+}
+
+// ─── Navigation ─────────────────────────────────────────────────────────────
+function showSection(id, btn) {
+  document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('sec-'+id).classList.add('active');
+  btn.classList.add('active');
+  if(id==='signals') { renderSignals(); updateSignals(); }
+  if(id==='cohort') setTimeout(initCohortCharts,50);
+  if(id==='timeline') setTimeout(()=>initTimelineChart(driftScore),50);
+}
+
+// ─── Init ───────────────────────────────────────────────────────────────────
+renderSimGrid();
+update();
+startLive();
+</script>
+</body>
+</html>
