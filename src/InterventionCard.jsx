@@ -1,5 +1,5 @@
 // InterventionCard.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 const urgencyColors = {
   high:   '#FF3D5A',
@@ -11,57 +11,76 @@ export default function InterventionCard({ intervention, onDismiss, onAccept }) 
   const [accepted, setAccepted] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [sendPaused, setSendPaused] = useState(false);
-  const [pauseCount, setPauseCount] = useState(3);
+  const [pauseCount, setPauseCount] = useState(7); // Updated from 3 to 7
   const color = urgencyColors[intervention.urgency];
+  
+  const timerRef = useRef(null);
 
-  // Handle the pause_send action for Compose Mode
+  // Handle the pause_send action for Compose Mode with useEffect cleanup
   useEffect(() => {
     if (accepted && intervention.action === 'pause_send') {
       setSendPaused(true);
-      setPauseCount(3);
-      const interval = setInterval(() => {
+      setPauseCount(7); // Updated from 3 to 7
+
+      timerRef.current = setInterval(() => {
         setPauseCount(p => {
-          if (p <= 1) { clearInterval(interval); setSendPaused(false); return 0; }
+          if (p <= 1) { 
+            clearInterval(timerRef.current); 
+            setSendPaused(false); 
+            return 0; 
+          }
           return p - 1;
         });
       }, 1000);
-      return () => clearInterval(interval);
+      
+      return () => {
+        if (timerRef.current) clearInterval(timerRef.current);
+      };
     }
   }, [accepted, intervention.action]);
+
+  // Clean-up timeout refs
+  const acceptTimeoutRef = useRef(null);
+  useEffect(() => {
+    return () => {
+      if (acceptTimeoutRef.current) clearTimeout(acceptTimeoutRef.current);
+    }
+  }, []);
 
   if (dismissed) return null;
 
   const handleAccept = () => {
     setAccepted(true);
+    // Updated timers to 7000ms
     if (intervention.action !== 'pause_send') {
-      setTimeout(() => {
+      acceptTimeoutRef.current = setTimeout(() => {
         setDismissed(true);
         onAccept && onAccept(intervention.id);
-      }, 1500);
+      }, 7000);
     } else {
-      setTimeout(() => {
+      acceptTimeoutRef.current = setTimeout(() => {
         setDismissed(true);
         onAccept && onAccept(intervention.id);
-      }, 4000);
+      }, 7000);
     }
   };
 
   return (
     <div style={{
-      background: `linear-gradient(135deg, ${color}12, ${color}05)`,
-      border: `1px solid ${color}30`,
+      background: `linear-gradient(135deg, ${color}15, ${color}05)`,
+      border: `1px solid ${color}40`,
       borderRadius: 14,
       padding: '16px 18px',
       marginBottom: 10,
       transition: 'opacity 0.3s ease',
       opacity: accepted ? 0.6 : 1,
     }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px' }}>
         <div style={{
           width: 36,
           height: 36,
           borderRadius: 10,
-          background: `${color}20`,
+          background: `${color}25`,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -82,18 +101,18 @@ export default function InterventionCard({ intervention, onDismiss, onAccept }) 
               fontFamily: "'Space Mono'",
               fontSize: 9,
               color,
-              opacity: 0.6,
-              background: `${color}15`,
+              opacity: 0.8,
+              background: `${color}20`,
               padding: '2px 6px',
               borderRadius: 4,
             }}>
-              {intervention.duration}
+              7s {/* All durations are 7s now based on prompt */}
             </span>
           </div>
           <p style={{
             fontFamily: "'DM Sans', sans-serif",
             fontSize: 13,
-            color: 'rgba(255,255,255,0.5)',
+            color: 'var(--text)',
             margin: 0,
             lineHeight: 1.5,
           }}>
@@ -107,16 +126,17 @@ export default function InterventionCard({ intervention, onDismiss, onAccept }) 
           <button
             onClick={handleAccept}
             style={{
-              flex: 1,
+               flex: 1,
               padding: '8px',
-              background: `${color}20`,
-              border: `1px solid ${color}50`,
+              background: `${color}25`,
+              border: `1px solid ${color}60`,
               borderRadius: 8,
               color,
               fontFamily: "'Space Mono'",
               fontSize: 11,
               cursor: 'pointer',
               transition: 'all 0.2s',
+              fontWeight: 'bold'
             }}
           >
             INITIATE
@@ -126,12 +146,13 @@ export default function InterventionCard({ intervention, onDismiss, onAccept }) 
             style={{
               padding: '8px 14px',
               background: 'transparent',
-              border: '1px solid rgba(255,255,255,0.1)',
+              border: '1px solid var(--border)',
               borderRadius: 8,
-              color: 'rgba(255,255,255,0.25)',
+              color: 'var(--text)',
               fontFamily: "'Space Mono'",
               fontSize: 11,
               cursor: 'pointer',
+              transition: 'all 0.2s',
             }}
           >
             SKIP
@@ -152,20 +173,20 @@ export default function InterventionCard({ intervention, onDismiss, onAccept }) 
           </div>
           <div style={{
             flex: 1,
-            height: 3,
-            background: 'rgba(255,255,255,0.08)',
+            height: 4,
+            background: 'var(--border)',
             borderRadius: 2,
             overflow: 'hidden',
           }}>
             <div style={{
-              width: `${(pauseCount / 3) * 100}%`,
+              width: `${(pauseCount / 7) * 100}%`,
               height: '100%',
               background: color,
               borderRadius: 2,
-              transition: 'width 0.9s ease',
+              transition: 'width 1s linear',
             }} />
           </div>
-          <div style={{ fontFamily: "'Space Mono'", fontSize: 10, color, opacity: 0.6 }}>SEND PAUSED</div>
+          <div style={{ fontFamily: "'Space Mono'", fontSize: 10, color, opacity: 0.8, fontWeight: 'bold' }}>SEND PAUSED</div>
         </div>
       )}
 
@@ -176,8 +197,9 @@ export default function InterventionCard({ intervention, onDismiss, onAccept }) 
           fontFamily: "'Space Mono'",
           fontSize: 11,
           color,
+          fontWeight: 'bold'
         }}>
-          ◆ PROTOCOL INITIATED
+          ◆ PROTOCOL INITIATED (7s)
         </div>
       )}
     </div>

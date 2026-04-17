@@ -1,112 +1,97 @@
 // DriftGauge.jsx
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { getDriftState } from './CognitiveDriftEngine';
 
-export default function DriftGauge({ score, animated = true }) {
-  const canvasRef = useRef(null);
+export default function DriftGauge({ score }) {
   const state = getDriftState(score);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const W = canvas.width;
-    const H = canvas.height;
-    const cx = W / 2;
-    const cy = H * 0.62;
-    const r = Math.min(W, H) * 0.38;
-
-    ctx.clearRect(0, 0, W, H);
-
-    // Draw arc track
-    const startAngle = Math.PI * 0.75;
-    const endAngle = Math.PI * 2.25;
-    const totalArc = endAngle - startAngle;
-
-    // Background arc
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, startAngle, endAngle);
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-    ctx.lineWidth = 14;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Colored gradient arc
-    const fillAngle = startAngle + (totalArc * score / 100);
-    const grad = ctx.createLinearGradient(cx - r, cy, cx + r, cy);
-    grad.addColorStop(0, '#00F5A0');
-    grad.addColorStop(0.45, '#FFB800');
-    grad.addColorStop(1, '#FF3D5A');
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, startAngle, fillAngle);
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 14;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Tick marks
-    for (let i = 0; i <= 10; i++) {
-      const tickAngle = startAngle + (totalArc * i / 10);
-      const inner = r - 20;
-      const outer = r - 10;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(tickAngle) * inner, cy + Math.sin(tickAngle) * inner);
-      ctx.lineTo(cx + Math.cos(tickAngle) * outer, cy + Math.sin(tickAngle) * outer);
-      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-
-    // Needle
-    const needleAngle = startAngle + (totalArc * score / 100);
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(needleAngle);
-    ctx.beginPath();
-    ctx.moveTo(-4, 0);
-    ctx.lineTo(r - 22, 0);
-    ctx.strokeStyle = state.color;
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-    ctx.restore();
-
-    // Center dot
-    ctx.beginPath();
-    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
-    ctx.fillStyle = state.color;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
-    ctx.fillStyle = '#080C14';
-    ctx.fill();
-
-    // Score text
-    ctx.font = `700 ${r * 0.55}px 'Space Mono', monospace`;
-    ctx.fillStyle = state.color;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(score, cx, cy - r * 0.08);
-
-    // Label
-    ctx.font = `400 ${r * 0.14}px 'DM Sans', sans-serif`;
-    ctx.fillStyle = 'rgba(255,255,255,0.4)';
-    ctx.fillText('DRIFT SCORE', cx, cy + r * 0.18);
-
-    // State label
-    ctx.font = `700 ${r * 0.16}px 'Space Mono', monospace`;
-    ctx.fillStyle = state.color;
-    ctx.fillText(state.label, cx, cy + r * 0.38);
-
-  }, [score, state]);
+  
+  // SVG dimensions & calculations
+  const radius = 80;
+  const stroke = 18;
+  const normalizedRadius = radius - stroke / 2;
+  const circumference = normalizedRadius * Math.PI;
+  // Map score (0-100) to stroke-dashoffset (circumference to 0)
+  const strokeDashoffset = circumference - (score / 100) * circumference;
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={320}
-      height={200}
-      style={{ width: '100%', maxWidth: 320, display: 'block', margin: '0 auto' }}
-    />
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      
+      {/* Redesigned Gauge Graphic */}
+      <div style={{ position: 'relative', width: 200, height: 100, overflow: 'hidden' }}>
+        <svg
+          height={100}
+          width={200}
+          style={{ position: 'absolute', bottom: 0, left: 10 }}
+        >
+          <defs>
+            <linearGradient id="gaugeGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#00F5A0" />
+              <stop offset="45%" stopColor="#FFB800" />
+              <stop offset="100%" stopColor="#FF3D5A" />
+            </linearGradient>
+          </defs>
+          
+          {/* Background Track Arc */}
+          <path
+            d={`M ${stroke} 100 A ${normalizedRadius} ${normalizedRadius} 0 0 1 ${180 - stroke} 100`}
+            fill="transparent"
+            stroke="var(--border)"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+          />
+
+          {/* Active Gradient Arc */}
+          <path
+            d={`M ${stroke} 100 A ${normalizedRadius} ${normalizedRadius} 0 0 1 ${180 - stroke} 100`}
+            fill="transparent"
+            stroke="url(#gaugeGradient)"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            style={{
+              strokeDasharray: circumference,
+              strokeDashoffset: strokeDashoffset,
+              transition: 'stroke-dashoffset 0.8s cubic-bezier(0.4, 0, 0.2, 1)',
+            }}
+          />
+        </svg>
+      </div>
+
+      {/* Numeric Score moved OUTSIDE the gauge */}
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '16px' }}>
+        <div style={{
+          fontFamily: "'Space Mono', monospace",
+          fontSize: '48px',
+          fontWeight: 700,
+          color: state.color,
+          lineHeight: 1,
+          transition: 'color 0.8s ease'
+        }}>
+          {score}
+        </div>
+        <div style={{
+          fontFamily: "'DM Sans', sans-serif",
+          fontSize: '12px',
+          color: 'var(--text)',
+          marginTop: '6px',
+          letterSpacing: '0.15em',
+          fontWeight: 'bold'
+        }}>
+          DRIFT SCORE
+        </div>
+        <div style={{
+          fontFamily: "'Space Mono', monospace",
+          fontSize: '14px',
+          fontWeight: 700,
+          background: `${state.color}15`,
+          color: state.color,
+          padding: '4px 12px',
+          borderRadius: '8px',
+          marginTop: '12px',
+          letterSpacing: '0.05em'
+        }}>
+          {state.label}
+        </div>
+      </div>
+    </div>
   );
 }

@@ -1,115 +1,120 @@
 // EscalationIndicator.jsx
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { getEscalationState, computeEscalationScore } from './CognitiveDriftEngine';
 
 export default function EscalationIndicator({ signals }) {
   const state = getEscalationState(signals);
   const score = computeEscalationScore(signals);
-  const canvasRef = useRef(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-
-    // track
-    ctx.beginPath();
-    ctx.roundRect(0, H / 2 - 3, W, 6, 3);
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.fill();
-
-    // fill
-    const fillW = (score / 100) * W;
-    const grad = ctx.createLinearGradient(0, 0, W, 0);
-    grad.addColorStop(0,    '#00F5A0');
-    grad.addColorStop(0.45, '#FFB800');
-    grad.addColorStop(1,    '#FF3D5A');
-    ctx.beginPath();
-    ctx.roundRect(0, H / 2 - 3, fillW, 6, 3);
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    // cursor dot
-    ctx.beginPath();
-    ctx.arc(fillW, H / 2, 7, 0, Math.PI * 2);
-    ctx.fillStyle = state.color;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(fillW, H / 2, 3, 0, Math.PI * 2);
-    ctx.fillStyle = '#080C14';
-    ctx.fill();
-  }, [score, state]);
 
   return (
     <div style={{
-      background: `${state.color}10`,
-      border: `1px solid ${state.color}30`,
-      borderRadius: 14,
-      padding: '14px 18px',
-      marginBottom: 12,
+      background: `var(--code-bg)`,
+      border: `1px solid var(--border)`,
+      borderRadius: '16px',
+      padding: '20px 24px',
+      marginBottom: '16px',
+      transition: 'border-color 0.3s'
     }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
         <div style={{
           fontFamily: "'Space Mono', monospace",
-          fontSize: 10,
-          letterSpacing: '0.18em',
-          color: 'rgba(255,255,255,0.3)',
+          fontSize: '11px',
+          letterSpacing: '0.15em',
+          color: 'var(--text)',
           textTransform: 'uppercase',
+          fontWeight: 'bold'
         }}>
           Escalation State
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{
             fontFamily: "'Space Mono', monospace",
-            fontSize: 18,
-            fontWeight: 700,
+            fontSize: '24px',
+            fontWeight: 'bold',
             color: state.color,
           }}>
             {score}
           </span>
           <span style={{
             fontFamily: "'Space Mono', monospace",
-            fontSize: 11,
-            fontWeight: 700,
-            color: state.color,
-            background: `${state.color}18`,
-            padding: '3px 8px',
-            borderRadius: 5,
-            letterSpacing: '0.1em',
+            fontSize: '12px',
+            fontWeight: 'bold',
+            color: '#16171d',
+            background: state.color,
+            padding: '4px 8px',
+            borderRadius: '6px',
+            letterSpacing: '0.05em',
           }}>
             {state.level}
           </span>
         </div>
       </div>
 
-      <canvas
-        ref={canvasRef}
-        width={300}
-        height={20}
-        style={{ width: '100%', display: 'block', marginBottom: 8 }}
-      />
+      <div style={{
+        position: 'relative',
+        height: '10px',
+        background: 'var(--border)',
+        borderRadius: '5px',
+        marginBottom: '16px',
+      }}>
+        {/* Active gradient fill */}
+        <div style={{
+          width: `${score}%`,
+          height: '100%',
+          background: 'linear-gradient(90deg, #00F5A0 0%, #FFB800 50%, #FF3D5A 100%)',
+          borderRadius: '5px',
+          transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
+          boxShadow: `0 0 12px ${state.color}80`
+        }} />
+        
+        {/* Dot indicator */}
+        <div style={{
+          position: 'absolute',
+          top: '50%',
+          left: `${score}%`,
+          transform: 'translate(-50%, -50%)',
+          width: '14px',
+          height: '14px',
+          background: 'var(--bg)',
+          border: `3px solid ${state.color}`,
+          borderRadius: '50%',
+          transition: 'left 0.4s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.4s',
+          boxShadow: '0 2px 4px rgba(0,0,0,0.2), inset 0 0 0 2px var(--bg)'
+        }} />
+      </div>
 
       <div style={{
         fontFamily: "'DM Sans', sans-serif",
-        fontSize: 12,
-        color: 'rgba(255,255,255,0.35)',
+        fontSize: '13px',
+        color: 'var(--text)',
+        marginBottom: '12px'
       }}>
         {state.desc}
       </div>
 
-      <div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
+      <div style={{ display: 'flex', gap: '16px' }}>
         {[
           { label: 'Calm',   color: '#00F5A0', range: '0–30'  },
           { label: 'Rising', color: '#FFB800', range: '30–70' },
           { label: 'High',   color: '#FF3D5A', range: '70+'   },
         ].map(({ label, color, range }) => (
-          <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            <div style={{ width: 5, height: 5, borderRadius: '50%', background: color, opacity: state.level === label.toUpperCase() ? 1 : 0.3 }} />
-            <span style={{ fontFamily: "'DM Sans'", fontSize: 11, color: state.level === label.toUpperCase() ? color : 'rgba(255,255,255,0.2)' }}>
-              {label} {range}
+          <div key={label} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ 
+              width: '6px', 
+              height: '6px', 
+              borderRadius: '50%', 
+              background: color, 
+              opacity: state.level === label.toUpperCase() ? 1 : 0.2,
+              transition: 'opacity 0.3s'
+            }} />
+            <span style={{ 
+              fontFamily: "'DM Sans', sans-serif", 
+              fontSize: '12px', 
+              color: state.level === label.toUpperCase() ? color : 'var(--text)',
+              fontWeight: state.level === label.toUpperCase() ? 'bold' : 'normal',
+              transition: 'color 0.3s'
+            }}>
+              {label} ({range})
             </span>
           </div>
         ))}
